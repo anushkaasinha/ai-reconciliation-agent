@@ -46,6 +46,19 @@ async function fetchSummary() {
         document.getElementById('metric-ai-resolved').textContent = data.aiResolved || 0;
         document.getElementById('metric-exceptions').textContent = data.exceptions || 0;
         document.getElementById('metric-rate').textContent = (data.matchRatePercent || 0) + '%';
+
+        // Update Path Breakdown
+        document.getElementById('path-det-count').textContent = data.matched || 0;
+        document.getElementById('path-ai-count').textContent = data.aiResolved || 0;
+        document.getElementById('path-review-count').textContent = data.exceptions || 0;
+
+        // Update Scenario / Category Breakdown if available
+        if (data.scenarioBreakdown) {
+            const container = document.getElementById('category-breakdown-list');
+            container.innerHTML = Object.entries(data.scenarioBreakdown)
+                .map(([cat, count]) => `<div class="eval-row"><span>${cat}</span><strong>${count}</strong></div>`)
+                .join('');
+        }
     } catch (err) {
         console.error("Failed to fetch summary:", err);
     }
@@ -87,7 +100,7 @@ async function seedDataset() {
         alert("Seeding failed: " + err.message);
     } finally {
         btn.disabled = false;
-        btn.innerHTML = '<span class="btn-icon">🌱</span> Seed Synthetic Batch (100+ Records)';
+        btn.innerHTML = '<span class="btn-icon">🌱</span> Seed Scenario Batch (100+ Records)';
     }
 }
 

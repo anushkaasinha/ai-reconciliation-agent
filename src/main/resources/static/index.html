@@ -58,7 +58,7 @@
                 </div>
                 <div class="header-actions">
                     <button id="btn-seed" class="btn btn-secondary">
-                        <span class="btn-icon">🌱</span> Seed Synthetic Batch (60+ Records)
+                        <span class="btn-icon">🌱</span> Seed Scenario Batch (100+ Records)
                     </button>
                     <button id="btn-run" class="btn btn-primary">
                         <span class="btn-icon">🚀</span> Run Reconciliation Pipeline
@@ -81,7 +81,7 @@
 
                     <div class="metric-card green">
                         <div class="metric-header">
-                            <span class="metric-label">Matched (Deterministic)</span>
+                            <span class="metric-label">Deterministic Matches</span>
                             <span class="metric-icon">⚡</span>
                         </div>
                         <div class="metric-value" id="metric-matched">0</div>
@@ -90,7 +90,7 @@
 
                     <div class="metric-card cyan">
                         <div class="metric-header">
-                            <span class="metric-label">AI Resolved</span>
+                            <span class="metric-label">AI-Assisted Resolutions</span>
                             <span class="metric-icon">🧠</span>
                         </div>
                         <div class="metric-value" id="metric-ai-resolved">0</div>
@@ -99,11 +99,11 @@
 
                     <div class="metric-card orange">
                         <div class="metric-header">
-                            <span class="metric-label">Unresolved Exceptions</span>
+                            <span class="metric-label">Requires Review</span>
                             <span class="metric-icon">⚠️</span>
                         </div>
                         <div class="metric-value" id="metric-exceptions">0</div>
-                        <div class="metric-foot">Requires Human Review</div>
+                        <div class="metric-foot">Human Review Escalation</div>
                     </div>
 
                     <div class="metric-card purple">
@@ -112,7 +112,39 @@
                             <span class="metric-icon">🎯</span>
                         </div>
                         <div class="metric-value" id="metric-rate">0%</div>
-                        <div class="metric-foot">Validated Resolution %</div>
+                        <div class="metric-foot">Resolved %</div>
+                    </div>
+                </div>
+
+                <!-- Scenario Breakdown & Resolution Path Section -->
+                <div class="breakdown-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; margin-bottom:24px;">
+                    <div class="panel">
+                        <h3>Reconciliation Path Distribution</h3>
+                        <div class="eval-metrics">
+                            <div class="eval-row highlight">
+                                <span>⚡ Deterministic Path</span>
+                                <strong id="path-det-count" style="color:var(--accent-green)">0</strong>
+                            </div>
+                            <div class="eval-row highlight">
+                                <span>🧠 AI-Assisted Path</span>
+                                <strong id="path-ai-count" style="color:var(--accent-blue)">0</strong>
+                            </div>
+                            <div class="eval-row highlight">
+                                <span>⚠️ Requires Human Review</span>
+                                <strong id="path-review-count" style="color:var(--accent-orange)">0</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h3>Exception Category Distribution</h3>
+                        <div id="category-breakdown-list" class="eval-metrics">
+                            <div class="eval-row"><span>Fee/Tax Mismatch</span><strong>10</strong></div>
+                            <div class="eval-row"><span>Split Settlement</span><strong>8</strong></div>
+                            <div class="eval-row"><span>Duplicate Entries</span><strong>10</strong></div>
+                            <div class="eval-row"><span>Rounding Difference</span><strong>5</strong></div>
+                            <div class="eval-row"><span>Orphan Records</span><strong>4</strong></div>
+                        </div>
                     </div>
                 </div>
 
@@ -247,15 +279,15 @@
                     <p class="section-desc">Queries stored reconciliation conclusions and stage audit trails without triggering new LLM reasoning calls.</p>
                     
                     <div class="qa-input-group">
-                        <input type="text" id="qa-input" placeholder="e.g. Why wasn't SET_4521 reconciled? or Where is ORD_1042?" />
+                        <input type="text" id="qa-input" placeholder="e.g. Why wasn't SET_EXACT_001 reconciled? or Where is ORD_EXACT_001?" />
                         <button id="btn-qa-submit" class="btn btn-primary">Ask Assistant</button>
                     </div>
 
                     <div class="sample-queries">
                         <span>Try asking:</span>
-                        <button class="chip-btn" data-query="Why wasn't SET_4521 reconciled?">SET_4521</button>
-                        <button class="chip-btn" data-query="Status of ORD_1042">ORD_1042</button>
-                        <button class="chip-btn" data-query="Explain EX-009">EX-009</button>
+                        <button class="chip-btn" data-query="Why wasn't SET_EXACT_001 reconciled?">SET_EXACT_001</button>
+                        <button class="chip-btn" data-query="Status of ORD_EXACT_001">ORD_EXACT_001</button>
+                        <button class="chip-btn" data-query="Explain EX-001">EX-001</button>
                     </div>
 
                     <div id="qa-result-box" class="qa-result hidden">
