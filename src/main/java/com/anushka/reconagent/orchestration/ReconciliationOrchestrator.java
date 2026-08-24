@@ -5,6 +5,7 @@ import com.anushka.reconagent.domain.*;
 import com.anushka.reconagent.domain.Exception;
 import com.anushka.reconagent.evaluation.ThroughputBenchmarkService;
 import com.anushka.reconagent.exceptions.ExceptionClassifierService;
+import com.anushka.reconagent.ingestion.SyntheticDataGenerator;
 import com.anushka.reconagent.matching.DeterministicMatchOutcome;
 import com.anushka.reconagent.matching.DeterministicMatcherService;
 import com.anushka.reconagent.reasoning.LlmReasoningService;
@@ -15,6 +16,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -28,6 +31,7 @@ public class ReconciliationOrchestrator {
     private final LedgerRecordRepository ledgerRepository;
     private final MatchResultRepository matchResultRepository;
     private final ExceptionRepository exceptionRepository;
+    private final SyntheticDataGenerator syntheticDataGenerator;
     private final DeterministicMatcherService deterministicMatcherService;
     private final ExceptionClassifierService exceptionClassifierService;
     private final CandidateGeneratorService candidateGeneratorService;
@@ -38,6 +42,7 @@ public class ReconciliationOrchestrator {
                                       LedgerRecordRepository ledgerRepository,
                                       MatchResultRepository matchResultRepository,
                                       ExceptionRepository exceptionRepository,
+                                      SyntheticDataGenerator syntheticDataGenerator,
                                       DeterministicMatcherService deterministicMatcherService,
                                       ExceptionClassifierService exceptionClassifierService,
                                       CandidateGeneratorService candidateGeneratorService,
@@ -47,6 +52,7 @@ public class ReconciliationOrchestrator {
         this.ledgerRepository = ledgerRepository;
         this.matchResultRepository = matchResultRepository;
         this.exceptionRepository = exceptionRepository;
+        this.syntheticDataGenerator = syntheticDataGenerator;
         this.deterministicMatcherService = deterministicMatcherService;
         this.exceptionClassifierService = exceptionClassifierService;
         this.candidateGeneratorService = candidateGeneratorService;
@@ -56,6 +62,17 @@ public class ReconciliationOrchestrator {
 
     @Transactional
     public ReconciliationSummaryDto runReconciliationPipeline() {
+        return runReconciliationPipeline(DemoScenario.COMPREHENSIVE_DEMO, false);
+    }
+
+    @Transactional
+    public ReconciliationSummaryDto runReconciliationPipeline(DemoScenario scenario, boolean autoSeed) {
+        Map<String, Integer> scenarioBreakdown = new LinkedHashMap<>();
+        if (autoSeed || scenario != null) {
+            DemoScenario targetScenario = scenario != null ? scenario : DemoScenario.COMPREHENSIVE_DEMO;
+            scenarioBreakdown = syntheticDataGenerator.seedScenario(targetScenario);
+        }
+
         long startTime = System.currentTimeMillis();
 
         // Clear previous results
@@ -122,10 +139,24 @@ public class ReconciliationOrchestrator {
         double matchRate = allSettlements.size() > 0
                 ? ((double) (matchedCount + aiResolvedCount) / allSettlements.size()) * 100.0
                 : 0.0;
+        matchRate = BigDecimal.valueOf(matchRate).setScale(1, RoundingMode.HALF_UP).doubleValue();
 
-        log.info("Reconciliation Pipeline Completed in {} ms. Total: {}, Matched: {}, AI Resolved: {}, Unresolved: {}, Match Rate: {}%",
-                totalTimeMs, allSettlements.size(), matchedCount, aiResolvedCount, unresolvedCount, matchRate);
+        Map<String, Object> executionMetrics = new LinkedHashMap<>();
+        executionMetrics.put("totalTimeMs", totalTimeMs);
+        executionMetrics.put("llmCalls", llmCallCount);
 
-        return new ReconciliationSummaryDto(allSettlements.size(), matchedCount, aiResolvedCount, unresolvedCount, matchRate);
+        log.info("Reconciliation Pipeline ({}) Completed in {} ms. Total: {}, Matched: {}, AI Resolved: {}, Unresolved: {}, Match Rate: {}%",
+                scenario != null ? scenario.name() : "DEFAULT", totalTimeMs, allSettlements.size(), matchedCount, aiResolvedCount, unresolvedCount, matchRate);
+
+        return new ReconciliationSummaryDto(
+                scenario != null ? scenario.name() : DemoScenario.COMPREHENSIVE_DEMO.name(),
+                allSettlements.size(),
+                matchedCount,
+                aiResolvedCount,
+                unresolvedCount,
+                matchRate,
+                scenarioBreakdown,
+                executionMetrics
+        );
     }
 }

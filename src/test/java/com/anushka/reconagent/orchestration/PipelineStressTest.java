@@ -52,7 +52,6 @@ class PipelineStressTest {
 
         LocalDate date = LocalDate.of(2026, 8, 10);
 
-        // Generate 1,000 records
         for (int i = 1; i <= 1000; i++) {
             String sid = String.format("SET_STRESS_%04d", i);
             String pid = String.format("pay_stress_%04d", i);
@@ -73,7 +72,8 @@ class PipelineStressTest {
         groundTruthRepository.saveAll(groundTruths);
 
         long start = System.currentTimeMillis();
-        ReconciliationSummaryDto summary = orchestrator.runReconciliationPipeline();
+        // Pass autoSeed = false so it runs over existing 1000 records in DB
+        ReconciliationSummaryDto summary = orchestrator.runReconciliationPipeline(null, false);
         long duration = System.currentTimeMillis() - start;
 
         ThroughputBenchmarkDto benchmark = benchmarkService.getBenchmark();
@@ -82,7 +82,6 @@ class PipelineStressTest {
         log.info("Total Records Processed: {}", benchmark.getRecordsProcessed());
         log.info("Total Duration: {} sec", benchmark.getTotalTimeSeconds());
         log.info("Throughput: {} records/sec", benchmark.getThroughputPerSecond());
-        log.info("LLM Call Count: {}", benchmark.getLlmCallCount());
 
         assertEquals(1000, summary.getTotalRecords());
         assertEquals(1000, summary.getMatched());
