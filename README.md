@@ -124,21 +124,6 @@ All metrics are calculated dynamically from actual pipeline execution:
 
 ---
 
-## ⏱️ 5-Minute Razorpay Challenge Demo Script
-
-1. **0:00 – 0:30 (Problem & Core Principle)**:
-   - "Merchant settlements don't match internal ledgers due to split settlements, MDR fee/tax deltas, and rounding. We built an AI Reconciliation Agent where **AI is the exception handler, not the database query engine**."
-2. **0:30 – 2:00 (Architecture Walkthrough)**:
-   - Show the 4-phase execution boundary in the dashboard. Highlight that deterministic logic reduces candidate space to 2–3 items before calling Claude.
-3. **2:00 – 3:30 (Live Scenario Execution & Exception Inspection)**:
-   - Click `Seed Scenario Batch (100+ Records)` and `Run Reconciliation Pipeline`.
-   - Select exception `EX-008` (Split Settlement). Show candidate breakdown, total candidate sum vs settlement amount, AI confidence (94%), and stage audit trail.
-4. **3:30 – 4:15 (Failure Resiliency & Human-in-the-Loop Review)**:
-   - Click `[Approve Match]` or `[Reject & Re-evaluate]` in the Exception Inspector. Point out the `HUMAN_REVIEW` audit log stage created instantly.
-5. **4:15 – 5:00 (Closing & Benchmark Summary)**:
-   - Show Throughput & Accuracy metrics tab (**7,600+ records/sec**). Conclude: "Deterministic precision first, auditable AI reasoning for ambiguity, complete human oversight."
-
----
 
 ## 📡 REST API Reference
 
