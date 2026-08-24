@@ -5,39 +5,33 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class ThroughputBenchmarkService {
 
-    private final AtomicLong lastRecordsProcessed = new AtomicLong(0);
-    private final AtomicLong lastTotalTimeMs = new AtomicLong(0);
-    private final AtomicLong lastLlmCallCount = new AtomicLong(0);
-    private final AtomicLong lastTotalLlmLatencyMs = new AtomicLong(0);
+    private long recordsProcessed = 0;
+    private long totalTimeMs = 0;
+    private long llmCallCount = 0;
+    private long totalLlmLatencyMs = 0;
 
-    public void recordRun(long recordsProcessed, long totalTimeMs, long llmCallCount, long totalLlmLatencyMs) {
-        this.lastRecordsProcessed.set(recordsProcessed);
-        this.lastTotalTimeMs.set(totalTimeMs);
-        this.lastLlmCallCount.set(llmCallCount);
-        this.lastTotalLlmLatencyMs.set(totalLlmLatencyMs);
+    public synchronized void recordRun(long recordsProcessed, long totalTimeMs, long llmCallCount, long totalLlmLatencyMs) {
+        this.recordsProcessed = recordsProcessed;
+        this.totalTimeMs = totalTimeMs;
+        this.llmCallCount = llmCallCount;
+        this.totalLlmLatencyMs = totalLlmLatencyMs;
     }
 
     public ThroughputBenchmarkDto getBenchmark() {
-        long records = lastRecordsProcessed.get();
-        long timeMs = lastTotalTimeMs.get();
-        long llmCalls = lastLlmCallCount.get();
-        long llmLatencyMs = lastTotalLlmLatencyMs.get();
+        double totalTimeSec = totalTimeMs > 0 ? (double) totalTimeMs / 1000.0 : 0.001;
+        double throughput = recordsProcessed > 0 ? (double) recordsProcessed / totalTimeSec : 0.0;
+        double llmPercent = recordsProcessed > 0 ? ((double) llmCallCount / recordsProcessed) * 100.0 : 0.0;
+        double avgLlmLatency = llmCallCount > 0 ? (double) totalLlmLatencyMs / llmCallCount : 0.0;
 
-        double totalTimeSec = timeMs > 0 ? (double) timeMs / 1000.0 : 0.0;
-        totalTimeSec = BigDecimal.valueOf(totalTimeSec).setScale(2, RoundingMode.HALF_UP).doubleValue();
-
-        long throughput = totalTimeSec > 0 ? Math.round(records / totalTimeSec) : records;
-
-        double llmPercent = records > 0 ? ((double) llmCalls / records) * 100.0 : 0.0;
+        totalTimeSec = BigDecimal.valueOf(totalTimeSec).setScale(3, RoundingMode.HALF_UP).doubleValue();
+        throughput = BigDecimal.valueOf(throughput).setScale(1, RoundingMode.HALF_UP).doubleValue();
         llmPercent = BigDecimal.valueOf(llmPercent).setScale(1, RoundingMode.HALF_UP).doubleValue();
+        avgLlmLatency = BigDecimal.valueOf(avgLlmLatency).setScale(1, RoundingMode.HALF_UP).doubleValue();
 
-        long avgLlmLatency = llmCalls > 0 ? Math.round((double) llmLatencyMs / llmCalls) : 0;
-
-        return new ThroughputBenchmarkDto(records, totalTimeSec, throughput, llmCalls, llmPercent, avgLlmLatency);
+        return new ThroughputBenchmarkDto(recordsProcessed, totalTimeSec, throughput, llmCallCount, llmPercent, avgLlmLatency);
     }
 }

@@ -1,18 +1,21 @@
 package com.anushka.reconagent.evaluation.dto;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 public class ThroughputBenchmarkDto {
 
     private long recordsProcessed;
     private double totalTimeSeconds;
-    private long throughputPerSecond;
+    private double throughputPerSecond;
     private long llmCallCount;
     private double llmCallPercent;
-    private long averageLlmLatencyMs;
+    private double averageLlmLatencyMs;
 
     public ThroughputBenchmarkDto() {}
 
-    public ThroughputBenchmarkDto(long recordsProcessed, double totalTimeSeconds, long throughputPerSecond,
-                                  long llmCallCount, double llmCallPercent, long averageLlmLatencyMs) {
+    public ThroughputBenchmarkDto(long recordsProcessed, double totalTimeSeconds, double throughputPerSecond,
+                                  long llmCallCount, double llmCallPercent, double averageLlmLatencyMs) {
         this.recordsProcessed = recordsProcessed;
         this.totalTimeSeconds = totalTimeSeconds;
         this.throughputPerSecond = throughputPerSecond;
@@ -27,8 +30,8 @@ public class ThroughputBenchmarkDto {
     public double getTotalTimeSeconds() { return totalTimeSeconds; }
     public void setTotalTimeSeconds(double totalTimeSeconds) { this.totalTimeSeconds = totalTimeSeconds; }
 
-    public long getThroughputPerSecond() { return throughputPerSecond; }
-    public void setThroughputPerSecond(long throughputPerSecond) { this.throughputPerSecond = throughputPerSecond; }
+    public double getThroughputPerSecond() { return throughputPerSecond; }
+    public void setThroughputPerSecond(double throughputPerSecond) { this.throughputPerSecond = throughputPerSecond; }
 
     public long getLlmCallCount() { return llmCallCount; }
     public void setLlmCallCount(long llmCallCount) { this.llmCallCount = llmCallCount; }
@@ -36,6 +39,6 @@ public class ThroughputBenchmarkDto {
     public double getLlmCallPercent() { return llmCallPercent; }
     public void setLlmCallPercent(double llmCallPercent) { this.llmCallPercent = llmCallPercent; }
 
-    public long getAverageLlmLatencyMs() { return averageLlmLatencyMs; }
-    public void setAverageLlmLatencyMs(long averageLlmLatencyMs) { this.averageLlmLatencyMs = averageLlmLatencyMs; }
+    public double getAverageLlmLatencyMs() { return averageLlmLatencyMs; }
+    public void setAverageLlmLatencyMs(double averageLlmLatencyMs) { this.averageLlmLatencyMs = averageLlmLatencyMs; }
 }
