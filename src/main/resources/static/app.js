@@ -217,6 +217,15 @@ async function loadExceptionDetail(code) {
                 </div>
             </div>
 
+            <!-- HUMAN-IN-THE-LOOP ACTION CONTROLS -->
+            <div style="margin-bottom:20px; padding:14px; background:rgba(99,102,241,0.1); border:1px solid rgba(99,102,241,0.3); border-radius:8px;">
+                <div style="font-size:12px; font-weight:700; color:var(--accent-indigo); margin-bottom:8px;">HUMAN-IN-THE-LOOP REVIEW WORKFLOW</div>
+                <div style="display:flex; gap:10px;">
+                    <button class="btn btn-secondary" style="font-size:12px; padding:6px 12px;" onclick="submitHumanReview('${detail.exceptionCode}', 'APPROVE')">✓ Approve Match</button>
+                    <button class="btn btn-secondary" style="font-size:12px; padding:6px 12px; border-color:var(--accent-orange); color:var(--accent-orange);" onclick="submitHumanReview('${detail.exceptionCode}', 'REJECT')">✕ Reject & Re-evaluate</button>
+                </div>
+            </div>
+
             <!-- SHORTLISTED CANDIDATES -->
             <div style="margin-bottom:20px;">
                 <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">SHORTLISTED CANDIDATES (CAPPED TOP 2-3)</div>
@@ -232,6 +241,30 @@ async function loadExceptionDetail(code) {
 
     } catch (err) {
         detailContainer.innerHTML = '<div class="empty-detail">Failed to load exception detail.</div>';
+    }
+}
+
+async function submitHumanReview(code, action) {
+    try {
+        const res = await fetch(`/report/exceptions/${code}/review`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: action,
+                reviewer: "Finance Controller Lead",
+                feedback: `Manual review action: ${action}`
+            })
+        });
+
+        if (res.ok) {
+            alert(`Human Review ${action} recorded successfully for ${code}!`);
+            await fetchSummary();
+            await loadExceptionDetail(code);
+        } else {
+            alert("Failed to submit review action");
+        }
+    } catch (err) {
+        alert("Error submitting review: " + err.message);
     }
 }
 

@@ -5,10 +5,12 @@ import com.anushka.reconagent.domain.*;
 import com.anushka.reconagent.domain.Exception;
 import com.anushka.reconagent.repository.*;
 import com.anushka.reconagent.report.dto.ExceptionDetailDto;
+import com.anushka.reconagent.report.dto.HumanReviewRequestDto;
 import com.anushka.reconagent.report.dto.ReconciliationSummaryDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -71,6 +73,44 @@ public class ReconciliationReportService {
         Exception exception = exceptionRepository.findByExceptionCode(exceptionCode)
                 .orElseThrow(() -> new IllegalArgumentException("Exception code not found: " + exceptionCode));
         return auditTrailService.getAuditTrailForSettlement(exception.getSettlementId());
+    }
+
+    @Transactional
+    public ExceptionDetailDto reviewException(String exceptionCode, HumanReviewRequestDto reviewDto) {
+        Exception exception = exceptionRepository.findByExceptionCode(exceptionCode)
+                .orElseThrow(() -> new IllegalArgumentException("Exception code not found: " + exceptionCode));
+
+        boolean approved = "APPROVE".equalsIgnoreCase(reviewDto.getAction());
+        exception.setResolved(approved);
+
+        String reviewer = (reviewDto.getReviewer() != null && !reviewDto.getReviewer().isEmpty())
+                ? reviewDto.getReviewer() : "Finance Lead";
+        String feedback = reviewDto.getFeedback() != null ? reviewDto.getFeedback() : "Human decision override";
+
+        String detail = String.format("Action: %s | Reviewer: %s | Notes: %s",
+                approved ? "APPROVED" : "REJECTED", reviewer, feedback);
+
+        auditTrailService.recordStage(exception.getSettlementId(), "HUMAN_REVIEW", approved ? "PASS" : "FAIL", detail);
+
+        if (approved && exception.getSettlementId() != null) {
+            Optional<MatchResult> mrOpt = matchResultRepository.findBySettlementId(exception.getSettlementId());
+            List<String> candidatesCopy = exception.getCandidateOrderIds() != null
+                    ? new ArrayList<>(exception.getCandidateOrderIds()) : new ArrayList<>();
+
+            if (mrOpt.isPresent()) {
+                MatchResult mr = mrOpt.get();
+                mr.setStatus(MatchStatus.AI_RESOLVED);
+                mr.setReason("Human Approved: " + feedback);
+                matchResultRepository.save(mr);
+            } else {
+                MatchResult newMr = new MatchResult(exception.getSettlementId(), candidatesCopy,
+                        MatchStatus.AI_RESOLVED, 1.0, "Human Approved: " + feedback);
+                matchResultRepository.save(newMr);
+            }
+        }
+
+        exceptionRepository.save(exception);
+        return mapToExceptionDetail(exception);
     }
 
     private ExceptionDetailDto mapToExceptionDetail(Exception exception) {
