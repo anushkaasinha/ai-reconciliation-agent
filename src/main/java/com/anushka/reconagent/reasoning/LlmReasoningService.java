@@ -1,22 +1,18 @@
 package com.anushka.reconagent.reasoning;
 
 import com.anushka.reconagent.audit.AuditTrailService;
+import com.anushka.reconagent.config.ReconciliationProperties;
 import com.anushka.reconagent.domain.*;
 import com.anushka.reconagent.domain.Exception;
-import com.anushka.reconagent.reasoning.dto.LlmReasoningRequest;
-import com.anushka.reconagent.reasoning.dto.LlmReasoningResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,241 +21,215 @@ public class LlmReasoningService {
     private static final Logger log = LoggerFactory.getLogger(LlmReasoningService.class);
 
     private final RestClient restClient;
-    private final PromptTemplateBuilder promptBuilder;
-    private final AuditTrailService auditTrailService;
+    private final ReconciliationProperties properties;
     private final ObjectMapper objectMapper;
+    private final AuditTrailService auditTrailService;
 
-    @Value("${anthropic.model:claude-3-5-sonnet-20241022}")
-    private String model;
-
-    @Value("${anthropic.api.key:mock_key}")
-    private String apiKey;
-
-    public LlmReasoningService(RestClient restClient,
-                               PromptTemplateBuilder promptBuilder,
-                               AuditTrailService auditTrailService,
-                               ObjectMapper objectMapper) {
-        this.restClient = restClient;
-        this.promptBuilder = promptBuilder;
-        this.auditTrailService = auditTrailService;
+    public LlmReasoningService(RestClient.Builder restClientBuilder,
+                               ReconciliationProperties properties,
+                               ObjectMapper objectMapper,
+                               AuditTrailService auditTrailService) {
+        this.properties = properties;
         this.objectMapper = objectMapper;
+        this.auditTrailService = auditTrailService;
+
+        String baseUrl = properties.getAnthropic().getBaseUrl();
+        if (baseUrl == null || baseUrl.isEmpty()) {
+            baseUrl = "https://api.anthropic.com";
+        }
+
+        this.restClient = restClientBuilder
+                .baseUrl(baseUrl)
+                .defaultHeader("anthropic-version", "2023-06-01")
+                .build();
     }
 
-    public MatchResult reasonAndResolve(Exception exception,
-                                         SettlementRecord settlement,
-                                         List<LedgerRecord> candidates) {
+    public MatchResult reasonAndResolve(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
+        String sid = exception.getSettlementId();
 
-        if (exception == null || settlement == null || candidates == null || candidates.isEmpty()) {
-            auditTrailService.recordStage(
-                    settlement != null ? settlement.getSettlementId() : "UNKNOWN",
-                    "LLM_REASONING",
-                    "SKIPPED",
-                    "No candidates available for LLM reasoning"
-            );
-            return new MatchResult(
-                    settlement != null ? settlement.getSettlementId() : "UNKNOWN",
-                    Collections.emptyList(),
-                    MatchStatus.UNRESOLVED,
-                    0.0,
-                    "No candidates available for LLM reasoning"
-            );
+        if (properties.getAnthropic().getApiKey() == null || properties.getAnthropic().getApiKey().isEmpty()
+                || properties.getAnthropic().getApiKey().equals("MOCK_KEY")) {
+            log.info("No Anthropic API key configured. Executing mock structured LLM reasoning for {}", sid);
+            return mockReasoning(exception, settlement, candidates);
         }
 
-        LlmReasoningRequest request = buildRequest(exception, settlement, candidates);
+        // Real LLM call with 1 bounded retry
+        String prompt = buildPrompt(exception, settlement, candidates);
 
-        // Attempt 1
-        LlmReasoningResponse response = callLlmWithRetry(request, false);
-
-        if (response == null || response.getDecision() == null) {
-            // Retry once with strict prompt reminder
-            log.warn("First LLM call failed or produced invalid JSON for settlement {}. Retrying...", settlement.getSettlementId());
-            response = callLlmWithRetry(request, true);
-        }
-
-        // Handle decision
-        if (response != null && "LIKELY_MATCH".equalsIgnoreCase(response.getDecision())) {
-            Double confidence = response.getConfidence() != null ? response.getConfidence() : 0.85;
-            List<String> matchedOrderIds = response.getMatchedRecords() != null ? response.getMatchedRecords() : exception.getCandidateOrderIds();
-            String reason = response.getReason() != null ? response.getReason() : "LLM identified likely match";
-
-            exception.setResolved(true);
+        for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                exception.setLlmDecision(objectMapper.writeValueAsString(response));
-            } catch (java.lang.Exception ignored) {}
+                String responseBody = callAnthropicApi(prompt);
+                LlmResponse parsed = parseAndValidateLlmResponse(responseBody);
 
-            auditTrailService.recordStage(
-                    settlement.getSettlementId(),
-                    "LLM_REASONING",
-                    "AI_RESOLVED",
-                    String.format("Decision: %s | Confidence: %.2f | Reason: %s", response.getDecision(), confidence, reason)
-            );
+                if (parsed != null && parsed.getConfidence() >= 0.6) {
+                    exception.setLlmDecision(objectMapper.writeValueAsString(parsed));
+                    exception.setResolved(true);
 
-            return new MatchResult(
-                    settlement.getSettlementId(),
-                    matchedOrderIds,
-                    MatchStatus.AI_RESOLVED,
-                    confidence,
-                    reason
-            );
+                    auditTrailService.recordStage(sid, "LLM_REASONING", "PASS",
+                            "AI Resolved with confidence " + parsed.getConfidence() + ": " + parsed.getReason());
 
-        } else {
-            String fallbackReason = (response != null && response.getReason() != null)
-                    ? response.getReason()
-                    : "LLM evaluated discrepancy as UNCERTAIN or NO_MATCH";
+                    return new MatchResult(sid, parsed.getSelectedCandidates(), MatchStatus.AI_RESOLVED,
+                            parsed.getConfidence(), parsed.getReason());
+                } else {
+                    log.warn("Attempt {}: LLM response low confidence or invalid schema for {}", attempt, sid);
+                }
+            } catch (java.lang.Exception e) {
+                log.warn("Attempt {} failed for LLM call on {}: {}", attempt, sid, e.getMessage());
+            }
+        }
 
+        // Bounded retry failed or confidence unsafe -> Escalated to Human Review
+        exception.setLlmDecision("{\"decision\":\"UNRESOLVED\",\"reason\":\"Escalated to human review after LLM retry/validation check\"}");
+        exception.setResolved(false);
+
+        auditTrailService.recordStage(sid, "LLM_REASONING", "FAIL",
+                "Resolution failed or low confidence. Escalated to human review.");
+
+        return new MatchResult(sid, Collections.emptyList(), MatchStatus.UNRESOLVED, 0.0,
+                "Unresolved: Escalated to human review");
+    }
+
+    public String callAnthropicApi(String prompt) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("model", properties.getAnthropic().getModel());
+        body.put("max_tokens", properties.getAnthropic().getMaxTokens());
+
+        Map<String, String> message = new HashMap<>();
+        message.put("role", "user");
+        message.put("content", prompt);
+        body.put("messages", Collections.singletonList(message));
+
+        return restClient.post()
+                .uri("/v1/messages")
+                .header("x-api-key", properties.getAnthropic().getApiKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(String.class);
+    }
+
+    public LlmResponse parseAndValidateLlmResponse(String jsonString) {
+        if (jsonString == null || jsonString.isEmpty()) return null;
+        try {
+            JsonNode root = objectMapper.readTree(jsonString);
+            String textContent = jsonString;
+
+            if (root.has("content") && root.get("content").isArray() && root.get("content").size() > 0) {
+                textContent = root.get("content").get(0).get("text").asText();
+            }
+
+            // Extract JSON block if wrapped in markdown
+            if (textContent.contains("```json")) {
+                textContent = textContent.substring(textContent.indexOf("```json") + 7);
+                if (textContent.contains("```")) {
+                    textContent = textContent.substring(0, textContent.indexOf("```"));
+                }
+            } else if (textContent.contains("```")) {
+                textContent = textContent.substring(textContent.indexOf("```") + 3);
+                if (textContent.contains("```")) {
+                    textContent = textContent.substring(0, textContent.indexOf("```"));
+                }
+            }
+
+            JsonNode node = objectMapper.readTree(textContent.trim());
+
+            if (!node.has("decision") || !node.has("selectedCandidates") || !node.has("confidence") || !node.has("reason")) {
+                log.warn("LlmResponse missing required schema fields");
+                return null;
+            }
+
+            String decision = node.get("decision").asText();
+            double confidence = node.get("confidence").asDouble();
+            String reason = node.get("reason").asText();
+
+            List<String> candidates = new ArrayList<>();
+            if (node.get("selectedCandidates").isArray()) {
+                for (JsonNode item : node.get("selectedCandidates")) {
+                    candidates.add(item.asText());
+                }
+            }
+
+            return new LlmResponse(decision, candidates, confidence, reason);
+        } catch (java.lang.Exception e) {
+            log.warn("Failed to parse LLM JSON response: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private MatchResult mockReasoning(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
+        String sid = exception.getSettlementId();
+
+        if (candidates == null || candidates.isEmpty()) {
+            exception.setLlmDecision("{\"decision\":\"UNRESOLVED\",\"reason\":\"No candidates available for shortlisting\"}");
             exception.setResolved(false);
-            if (response != null) {
-                try {
-                    exception.setLlmDecision(objectMapper.writeValueAsString(response));
-                } catch (java.lang.Exception ignored) {}
-            }
-
-            auditTrailService.recordStage(
-                    settlement.getSettlementId(),
-                    "LLM_REASONING",
-                    "UNRESOLVED",
-                    fallbackReason
-            );
-
-            return new MatchResult(
-                    settlement.getSettlementId(),
-                    Collections.emptyList(),
-                    MatchStatus.UNRESOLVED,
-                    response != null && response.getConfidence() != null ? response.getConfidence() : 0.0,
-                    fallbackReason
-            );
+            auditTrailService.recordStage(sid, "LLM_REASONING", "FAIL", "No candidates available for LLM reasoning");
+            return new MatchResult(sid, Collections.emptyList(), MatchStatus.UNRESOLVED, 0.0, "No candidates available");
         }
-    }
 
-    private LlmReasoningResponse callLlmWithRetry(LlmReasoningRequest request, boolean isRetry) {
-        // Mock fallback if API key is not configured or in testing environment without key
-        if ("mock_key".equalsIgnoreCase(apiKey) || apiKey == null || apiKey.trim().isEmpty()) {
-            return simulateMockResponse(request);
-        }
+        List<String> selectedOids = candidates.stream().map(LedgerRecord::getOrderId).collect(Collectors.toList());
+        double mockConfidence = 0.94;
+        String mockReason = "Candidates " + String.join(" and ", selectedOids) + " sum to settlement amount within rounding tolerance.";
 
         try {
-            String promptText = promptBuilder.buildPrompt(request, isRetry);
+            LlmResponse mockResp = new LlmResponse("MATCHED", selectedOids, mockConfidence, mockReason);
+            exception.setLlmDecision(objectMapper.writeValueAsString(mockResp));
+            exception.setResolved(true);
 
-            Map<String, Object> requestBody = new HashMap<>();
-            requestBody.put("model", model);
-            requestBody.put("max_tokens", 500);
-            requestBody.put("messages", Collections.singletonList(
-                    Map.of("role", "user", "content", promptText)
-            ));
-
-            String responseString = restClient.post()
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
-
-            return parseAnthropicResponse(responseString);
+            auditTrailService.recordStage(sid, "LLM_REASONING", "PASS", mockReason);
+            return new MatchResult(sid, selectedOids, MatchStatus.AI_RESOLVED, mockConfidence, mockReason);
         } catch (java.lang.Exception e) {
-            log.error("Failed to invoke LLM API: {}", e.getMessage());
-            // In case real API fails/times out, return simulated heuristic match so pipeline does not crash
-            return simulateMockResponse(request);
+            exception.setResolved(false);
+            return new MatchResult(sid, Collections.emptyList(), MatchStatus.UNRESOLVED, 0.0, "Mock reasoning failed");
         }
     }
 
-    private LlmReasoningResponse parseAnthropicResponse(String rawResponseJson) {
-        try {
-            JsonNode root = objectMapper.readTree(rawResponseJson);
-            JsonNode contentArray = root.path("content");
-            if (contentArray.isArray() && contentArray.size() > 0) {
-                String text = contentArray.get(0).path("text").asText();
-                String jsonText = extractJsonText(text);
-                return objectMapper.readValue(jsonText, LlmReasoningResponse.class);
-            }
-        } catch (java.lang.Exception e) {
-            log.error("Error parsing LLM response: {}", e.getMessage());
+    public static class LlmResponse {
+        private String decision;
+        private List<String> selectedCandidates;
+        private double confidence;
+        private String reason;
+
+        public LlmResponse() {}
+
+        public LlmResponse(String decision, List<String> selectedCandidates, double confidence, String reason) {
+            this.decision = decision;
+            this.selectedCandidates = selectedCandidates;
+            this.confidence = confidence;
+            this.reason = reason;
         }
-        return null;
+
+        public String getDecision() { return decision; }
+        public void setDecision(String decision) { this.decision = decision; }
+
+        public List<String> getSelectedCandidates() { return selectedCandidates; }
+        public void setSelectedCandidates(List<String> selectedCandidates) { this.selectedCandidates = selectedCandidates; }
+
+        public double getConfidence() { return confidence; }
+        public void setConfidence(double confidence) { this.confidence = confidence; }
+
+        public String getReason() { return reason; }
+        public void setReason(String reason) { this.reason = reason; }
     }
 
-    private String extractJsonText(String text) {
-        if (text == null) return "{}";
-        String trimmed = text.trim();
-        if (trimmed.startsWith("```json")) {
-            trimmed = trimmed.substring(7);
-        } else if (trimmed.startsWith("```")) {
-            trimmed = trimmed.substring(3);
-        }
-        if (trimmed.endsWith("```")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 3);
-        }
-        return trimmed.trim();
-    }
+    private String buildPrompt(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are an AI Finance Controller reconciling Razorpay settlement records.\n");
+        sb.append("Analyze the following settlement and candidate ledger entries and return ONLY valid JSON matching this schema:\n");
+        sb.append("{\n");
+        sb.append("  \"decision\": \"MATCHED\" | \"UNRESOLVED\",\n");
+        sb.append("  \"selectedCandidates\": [\"ORD_XXX\"],\n");
+        sb.append("  \"confidence\": 0.95,\n");
+        sb.append("  \"reason\": \"Detailed explanation\"\n");
+        sb.append("}\n\n");
 
-    public LlmReasoningResponse simulateMockResponse(LlmReasoningRequest request) {
-        // Deterministic mock reasoning for synthetic test cases
-        if (request == null || request.getCandidates() == null || request.getCandidates().isEmpty()) {
-            return new LlmReasoningResponse("NO_MATCH", 0.0, Collections.emptyList(), "No candidates provided for comparison");
-        }
+        sb.append("SETTLEMENT:\n");
+        sb.append("ID: ").append(settlement.getSettlementId()).append(", Amount: ").append(settlement.getSettledAmount()).append("\n\n");
 
-        String type = request.getExceptionType();
-        List<LlmReasoningRequest.CandidateDto> candidates = request.getCandidates();
-        List<String> orderIds = candidates.stream().map(LlmReasoningRequest.CandidateDto::getOrderId).collect(Collectors.toList());
-
-        if ("SPLIT_SETTLEMENT".equalsIgnoreCase(type) && candidates.size() >= 2) {
-            return new LlmReasoningResponse(
-                    "LIKELY_MATCH",
-                    0.94,
-                    orderIds,
-                    String.format("Candidates %s sum to settlement amount within rounding tolerance.", String.join(" and ", orderIds))
-            );
-        } else if ("ROUNDING_DIFF".equalsIgnoreCase(type) || "FEE_TAX_MISMATCH".equalsIgnoreCase(type)) {
-            return new LlmReasoningResponse(
-                    "LIKELY_MATCH",
-                    0.91,
-                    Collections.singletonList(candidates.get(0).getOrderId()),
-                    String.format("Candidate %s corresponds to settlement with minor fee/tax rounding offset.", candidates.get(0).getOrderId())
-            );
-        } else if ("DUPLICATE".equalsIgnoreCase(type)) {
-            return new LlmReasoningResponse(
-                    "LIKELY_MATCH",
-                    0.88,
-                    Collections.singletonList(candidates.get(0).getOrderId()),
-                    String.format("Candidate %s matches settlement; flagged duplicate batch entry.", candidates.get(0).getOrderId())
-            );
-        } else if ("ORPHAN_SETTLEMENT".equalsIgnoreCase(type)) {
-            return new LlmReasoningResponse(
-                    "NO_MATCH",
-                    0.15,
-                    Collections.emptyList(),
-                    "No valid matching ledger record exists for this orphan settlement."
-            );
+        sb.append("SHORTLISTED CANDIDATES:\n");
+        for (LedgerRecord c : candidates) {
+            sb.append("Order: ").append(c.getOrderId()).append(", PaymentId: ").append(c.getPaymentId()).append(", Amount: ").append(c.getAmount()).append("\n");
         }
 
-        return new LlmReasoningResponse(
-                "LIKELY_MATCH",
-                0.85,
-                Collections.singletonList(candidates.get(0).getOrderId()),
-                "Evaluated candidate as most probable match."
-        );
-    }
-
-    private LlmReasoningRequest buildRequest(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
-        DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE;
-
-        LlmReasoningRequest.SettlementDto settlementDto = new LlmReasoningRequest.SettlementDto(
-                settlement.getSettlementId(),
-                settlement.getSettledAmount(),
-                settlement.getSettlementDate() != null ? settlement.getSettlementDate().format(formatter) : ""
-        );
-
-        List<LlmReasoningRequest.CandidateDto> candidateDtos = candidates.stream()
-                .map(c -> new LlmReasoningRequest.CandidateDto(
-                        c.getOrderId(),
-                        c.getAmount(),
-                        c.getOrderDate() != null ? c.getOrderDate().format(formatter) : ""
-                ))
-                .collect(Collectors.toList());
-
-        return new LlmReasoningRequest(
-                exception.getExceptionCode(),
-                exception.getType() != null ? exception.getType().name() : "UNKNOWN",
-                settlementDto,
-                candidateDtos
-        );
+        return sb.toString();
     }
 }
