@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Buttons
-    document.getElementById('btn-run').addEventListener('click', runPipeline);
+    document.getElementById('btn-run').addEventListener('click', () => runPipeline('COMPREHENSIVE_DEMO'));
     document.getElementById('btn-seed').addEventListener('click', seedDataset);
     document.getElementById('btn-qa-submit').addEventListener('click', submitQaQuery);
 
@@ -51,16 +51,20 @@ async function fetchSummary() {
     }
 }
 
-async function runPipeline() {
+async function runPipeline(scenario = 'COMPREHENSIVE_DEMO') {
     const btn = document.getElementById('btn-run');
     btn.disabled = true;
     btn.innerHTML = '<span class="btn-icon">⏳</span> Running...';
 
     try {
-        const res = await fetch('/reconcile/run', { method: 'POST' });
+        const res = await fetch('/reconcile/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ testScenario: scenario })
+        });
         const data = await res.json();
         await fetchSummary();
-        alert(`Pipeline completed successfully!\nTotal: ${data.totalRecords}, Matched: ${data.matched}, AI Resolved: ${data.aiResolved}, Exceptions: ${data.exceptions}`);
+        alert(`Pipeline completed for scenario ${data.testScenario}!\nTotal: ${data.totalRecords}, Matched: ${data.matched}, AI Resolved: ${data.aiResolved}, Exceptions: ${data.exceptions}`);
     } catch (err) {
         alert("Pipeline run failed: " + err.message);
     } finally {
@@ -75,15 +79,15 @@ async function seedDataset() {
     btn.innerHTML = '<span class="btn-icon">⏳</span> Seeding...';
 
     try {
-        const res = await fetch('/reconcile/seed', { method: 'POST' });
+        const res = await fetch('/reconcile/seed?testScenario=COMPREHENSIVE_DEMO', { method: 'POST' });
         const data = await res.json();
         await fetchSummary();
-        alert(`Synthetic dataset (60+ records) seeded and reconciled successfully!\nMatch Rate: ${data.matchRatePercent}%`);
+        alert(`Scenario dataset COMPREHENSIVE_DEMO (100+ records) seeded and reconciled!\nMatch Rate: ${data.matchRatePercent}%`);
     } catch (err) {
         alert("Seeding failed: " + err.message);
     } finally {
         btn.disabled = false;
-        btn.innerHTML = '<span class="btn-icon">🌱</span> Seed Synthetic Batch (60+ Records)';
+        btn.innerHTML = '<span class="btn-icon">🌱</span> Seed Synthetic Batch (100+ Records)';
     }
 }
 
@@ -103,7 +107,9 @@ async function loadExceptionsList() {
         tbody.innerHTML = '';
         exceptions.forEach(ex => {
             const tr = document.createElement('tr');
-            const statusTag = ex.resolved ? '<span class="tag resolved">AI RESOLVED</span>' : '<span class="tag unresolved">UNRESOLVED</span>';
+            const statusTag = ex.resolved 
+                ? '<span class="tag resolved">AI RESOLVED</span>' 
+                : '<span class="tag unresolved">UNRESOLVED</span>';
 
             tr.innerHTML = `
                 <td><strong>${ex.exceptionCode}</strong></td>
@@ -122,7 +128,6 @@ async function loadExceptionsList() {
             tbody.appendChild(tr);
         });
 
-        // Select first automatically
         if (exceptions.length > 0) {
             tbody.children[0].click();
         }
@@ -133,7 +138,7 @@ async function loadExceptionsList() {
 
 async function loadExceptionDetail(code) {
     const detailContainer = document.getElementById('exception-detail-content');
-    detailContainer.innerHTML = '<div>Loading detail and audit log...</div>';
+    detailContainer.innerHTML = '<div>Loading detail and evidence breakdown...</div>';
 
     try {
         const [detailRes, auditRes] = await Promise.all([
@@ -147,8 +152,14 @@ async function loadExceptionDetail(code) {
         let candidatesHtml = '<div style="color:var(--text-muted)">No candidate ledger records shortlisted</div>';
         if (detail.candidates && detail.candidates.length > 0) {
             candidatesHtml = detail.candidates.map(c => 
-                `<div style="padding:6px 10px; background:rgba(255,255,255,0.05); margin-top:4px; border-radius:6px;">
-                    Order: <strong>${c.orderId}</strong> | Amount: ₹${c.amount ? c.amount.toFixed(2) : '0.00'}
+                `<div style="padding:10px; background:rgba(255,255,255,0.04); border:1px solid var(--border-color); margin-top:6px; border-radius:6px;">
+                    <div style="display:flex; justify-content:space-between; font-weight:600; font-size:13px;">
+                        <span>Order: <strong>${c.orderId}</strong> (${c.paymentId || 'No Payment Ref'})</span>
+                        <span style="color:var(--accent-blue)">₹${c.amount ? c.amount.toFixed(2) : '0.00'}</span>
+                    </div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+                        Order Date: ${c.orderDate || 'N/A'} | Delta: ₹${c.amountDiff ? c.amountDiff.toFixed(2) : '0.00'}
+                    </div>
                 </div>`
             ).join('');
         }
@@ -157,31 +168,51 @@ async function loadExceptionDetail(code) {
             <div class="timeline-item ${a.outcome}">
                 <div class="timeline-header">
                     <span>${a.stage}</span>
-                    <span>${a.outcome}</span>
+                    <span class="outcome-badge ${a.outcome}">${a.outcome}</span>
                 </div>
                 <div class="timeline-detail">${a.detail || ''}</div>
             </div>
         `).join('');
 
+        const ev = detail.evidence || {};
+        const pathClass = detail.decisionPath === 'DETERMINISTIC' ? 'resolved' : (detail.decisionPath === 'AI_ASSISTED' ? 'ai-resolved' : 'unresolved');
+
         detailContainer.innerHTML = `
-            <div style="margin-bottom:16px;">
-                <h4 style="font-size:16px; margin-bottom:6px;">${detail.exceptionCode} — ${detail.settlementId}</h4>
-                <div style="font-size:13px; color:var(--text-secondary)">Cause: <strong>${detail.possibleCause}</strong></div>
-                <div style="font-size:13px; color:var(--text-secondary); margin-top:4px;">AI Confidence: <strong>${detail.aiConfidence ? (detail.aiConfidence * 100).toFixed(0) + '%' : 'N/A'}</strong></div>
+            <div style="margin-bottom:16px; border-bottom:1px solid var(--border-color); padding-bottom:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h4 style="font-size:18px; font-weight:700;">${detail.exceptionCode} — ${detail.settlementId}</h4>
+                    <span class="tag ${pathClass}">${detail.decisionPath}</span>
+                </div>
+                <div style="font-size:13px; color:var(--text-secondary); margin-top:4px;">
+                    Settlement Amount: <strong>₹${detail.amount ? detail.amount.toFixed(2) : '0.00'}</strong> | Date: <strong>${detail.settlementDate || 'N/A'}</strong> | UTR: <strong>${detail.utr || 'N/A'}</strong>
+                </div>
             </div>
 
-            <div style="margin-bottom:16px; padding:12px; background:rgba(14,165,233,0.1); border-left:3px solid var(--accent-blue); border-radius:6px;">
-                <div style="font-size:12px; font-weight:700; color:var(--accent-blue); margin-bottom:4px;">REASONING EXPLANATION</div>
-                <div style="font-size:13px;">${detail.explanation}</div>
+            <!-- WHY / EXPLANATION -->
+            <div style="margin-bottom:16px; padding:12px; background:rgba(14,165,233,0.1); border-left:4px solid var(--accent-blue); border-radius:6px;">
+                <div style="font-size:11px; font-weight:700; color:var(--accent-blue); letter-spacing:0.5px; margin-bottom:4px;">WHY THIS DECISION WAS MADE</div>
+                <div style="font-size:13px; font-weight:500;">${detail.explanation}</div>
             </div>
 
+            <!-- EVIDENCE SUMMARY -->
+            <div style="margin-bottom:16px; padding:14px; background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:8px;">
+                <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">EVIDENCE & DATA COMPARISON</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; font-size:12px;">
+                    <div>Settlement: <strong>₹${ev.settlementAmount ? ev.settlementAmount.toFixed(2) : '0.00'}</strong></div>
+                    <div>Candidate Sum: <strong>₹${ev.totalCandidateAmount ? ev.totalCandidateAmount.toFixed(2) : '0.00'}</strong></div>
+                    <div>Difference: <strong style="color:var(--accent-orange)">₹${ev.difference ? ev.difference.toFixed(2) : '0.00'}</strong></div>
+                </div>
+            </div>
+
+            <!-- SHORTLISTED CANDIDATES -->
             <div style="margin-bottom:20px;">
                 <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">SHORTLISTED CANDIDATES (CAPPED TOP 2-3)</div>
                 ${candidatesHtml}
             </div>
 
+            <!-- STAGE AUDIT TRAIL -->
             <div>
-                <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">STAGE AUDIT TRAIL</div>
+                <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">CHRONOLOGICAL STAGE AUDIT TRAIL</div>
                 <div class="timeline">${auditHtml}</div>
             </div>
         `;

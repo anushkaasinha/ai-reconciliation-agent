@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -77,18 +78,34 @@ public class ReconciliationReportService {
                 ? settlementRepository.findBySettlementId(exception.getSettlementId()).orElse(null)
                 : null;
 
-        BigDecimal amount = settlement != null ? settlement.getSettledAmount() : BigDecimal.ZERO;
+        BigDecimal settlementAmount = settlement != null ? settlement.getSettledAmount() : BigDecimal.ZERO;
+        String settlementDate = (settlement != null && settlement.getSettlementDate() != null)
+                ? settlement.getSettlementDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                : "";
+        String utr = settlement != null ? settlement.getUtr() : "";
 
         List<ExceptionDetailDto.CandidateSummaryDto> candidateDtos = new ArrayList<>();
+        BigDecimal totalCandidateAmount = BigDecimal.ZERO;
+
         if (exception.getCandidateOrderIds() != null) {
             for (String orderId : exception.getCandidateOrderIds()) {
                 LedgerRecord ledger = ledgerRepository.findByOrderId(orderId).orElse(null);
+                BigDecimal lAmount = ledger != null ? ledger.getAmount() : BigDecimal.ZERO;
+                String lDate = (ledger != null && ledger.getOrderDate() != null)
+                        ? ledger.getOrderDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                        : "";
+                String paymentId = ledger != null ? ledger.getPaymentId() : "";
+
+                BigDecimal diff = settlementAmount.subtract(lAmount).abs();
+                totalCandidateAmount = totalCandidateAmount.add(lAmount);
+
                 candidateDtos.add(new ExceptionDetailDto.CandidateSummaryDto(
-                        orderId,
-                        ledger != null ? ledger.getAmount() : BigDecimal.ZERO
+                        orderId, paymentId, lAmount, lDate, diff
                 ));
             }
         }
+
+        BigDecimal difference = settlementAmount.subtract(totalCandidateAmount).abs();
 
         Double confidence = null;
         String explanation = null;
@@ -106,18 +123,39 @@ public class ReconciliationReportService {
         }
 
         if (explanation == null) {
-            explanation = "Rule-based classifier tagged this discrepancy as " + exception.getType();
+            explanation = "Rule-based classifier tagged discrepancy as " + exception.getType();
         }
+
+        String decisionPath = exception.isResolved() ? "AI_ASSISTED" : "UNRESOLVED";
+        Optional<MatchResult> mrOpt = exception.getSettlementId() != null
+                ? matchResultRepository.findBySettlementId(exception.getSettlementId())
+                : Optional.empty();
+
+        if (mrOpt.isPresent()) {
+            decisionPath = mrOpt.get().getStatus() == MatchStatus.MATCHED ? "DETERMINISTIC" :
+                    (mrOpt.get().getStatus() == MatchStatus.AI_RESOLVED ? "AI_ASSISTED" : "UNRESOLVED");
+        }
+
+        ExceptionDetailDto.EvidenceDto evidence = new ExceptionDetailDto.EvidenceDto(
+                settlementAmount,
+                totalCandidateAmount,
+                difference,
+                exception.getType() != null ? exception.getType().name() : "UNKNOWN"
+        );
 
         return new ExceptionDetailDto(
                 exception.getExceptionCode(),
                 exception.getSettlementId(),
-                amount,
+                settlementAmount,
+                settlementDate,
+                utr,
                 exception.getType() != null ? exception.getType().name() : "UNKNOWN",
+                decisionPath,
                 candidateDtos,
                 confidence,
                 explanation,
-                exception.isResolved()
+                exception.isResolved(),
+                evidence
         );
     }
 }
