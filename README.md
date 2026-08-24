@@ -11,6 +11,16 @@ The agent reconciles Razorpay settlement records against a merchant's internal o
 
 ---
 
+## 🖥️ Web Dashboard Showcase
+
+### Executive Dashboard Overview
+![Executive Dashboard Overview](docs/images/dashboard-overview.png)
+
+### Discrepancy Exception Inspector & Stage Audit Trail
+![Exception Inspector & Stage Audit Trail](docs/images/exception-inspector.png)
+
+---
+
 ## 🎯 Core Architectural Principle
 
 > **Use deterministic logic wherever a decision CAN be made deterministically. Use the LLM ONLY where genuine reasoning over ambiguity is required — and ONLY after deterministic candidate generation has already narrowed the search space to 2–3 options.**
@@ -143,6 +153,10 @@ The LLM never scans full datasets, acts as a database filter, or returns unparse
 ai-reconciliation-agent
 ├── pom.xml
 ├── README.md
+├── docs/
+│   └── images/
+│       ├── dashboard-overview.png
+│       └── exception-inspector.png
 └── src/
     ├── main/
     │   ├── java/com/anushka/reconagent/
