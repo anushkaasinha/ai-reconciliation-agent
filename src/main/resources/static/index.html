@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Razorpay AI Reconciliation Agent — Finance Controller</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="dark-theme">
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="logo-icon">⚡</div>
+                <div class="brand-text">
+                    <h2>ReconAgent</h2>
+                    <span class="badge-track">Razorpay Buildathon Track 4</span>
+                </div>
+            </div>
+
+            <nav class="nav-menu">
+                <button class="nav-item active" data-tab="dashboard">
+                    <span class="nav-icon">📊</span>
+                    <span>Dashboard</span>
+                </button>
+                <button class="nav-item" data-tab="exceptions">
+                    <span class="nav-icon">🔍</span>
+                    <span>Exception Inspector</span>
+                </button>
+                <button class="nav-item" data-tab="evaluation">
+                    <span class="nav-icon">🎯</span>
+                    <span>Accuracy & Throughput</span>
+                </button>
+                <button class="nav-item" data-tab="qa">
+                    <span class="nav-icon">💬</span>
+                    <span>Finance Q&A</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="system-status">
+                    <span class="status-dot online"></span>
+                    <span>LLM Boundary Active</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <!-- Top Header -->
+            <header class="top-header">
+                <div class="header-title">
+                    <h1>AI Financial Reconciliation Controller</h1>
+                    <p class="subtitle">Deterministic Matching + Shortlisted LLM Discrepancy Reasoning</p>
+                </div>
+                <div class="header-actions">
+                    <button id="btn-seed" class="btn btn-secondary">
+                        <span class="btn-icon">🌱</span> Seed Synthetic Batch (60+ Records)
+                    </button>
+                    <button id="btn-run" class="btn btn-primary">
+                        <span class="btn-icon">🚀</span> Run Reconciliation Pipeline
+                    </button>
+                </div>
+            </header>
+
+            <!-- TAB 1: DASHBOARD -->
+            <section id="tab-dashboard" class="tab-content active">
+                <!-- Metrics Summary Cards -->
+                <div class="metrics-grid">
+                    <div class="metric-card">
+                        <div class="metric-header">
+                            <span class="metric-label">Total Settlements</span>
+                            <span class="metric-icon">📑</span>
+                        </div>
+                        <div class="metric-value" id="metric-total">0</div>
+                        <div class="metric-foot">Batch ingested</div>
+                    </div>
+
+                    <div class="metric-card green">
+                        <div class="metric-header">
+                            <span class="metric-label">Matched (Deterministic)</span>
+                            <span class="metric-icon">⚡</span>
+                        </div>
+                        <div class="metric-value" id="metric-matched">0</div>
+                        <div class="metric-foot">Exact Ref / Amount Date Window</div>
+                    </div>
+
+                    <div class="metric-card cyan">
+                        <div class="metric-header">
+                            <span class="metric-label">AI Resolved</span>
+                            <span class="metric-icon">🧠</span>
+                        </div>
+                        <div class="metric-value" id="metric-ai-resolved">0</div>
+                        <div class="metric-foot">Constrained Shortlist Reasoning</div>
+                    </div>
+
+                    <div class="metric-card orange">
+                        <div class="metric-header">
+                            <span class="metric-label">Unresolved Exceptions</span>
+                            <span class="metric-icon">⚠️</span>
+                        </div>
+                        <div class="metric-value" id="metric-exceptions">0</div>
+                        <div class="metric-foot">Requires Human Review</div>
+                    </div>
+
+                    <div class="metric-card purple">
+                        <div class="metric-header">
+                            <span class="metric-label">Reconciliation Rate</span>
+                            <span class="metric-icon">🎯</span>
+                        </div>
+                        <div class="metric-value" id="metric-rate">0%</div>
+                        <div class="metric-foot">Validated Resolution %</div>
+                    </div>
+                </div>
+
+                <!-- Pipeline Architecture Flow Visualizer -->
+                <div class="panel pipeline-panel">
+                    <h3>Pipeline Execution Boundary</h3>
+                    <div class="pipeline-steps">
+                        <div class="step-card active">
+                            <div class="step-num">1</div>
+                            <div class="step-title">Deterministic Engine</div>
+                            <div class="step-desc">Exact Ref & Date-Window Match</div>
+                        </div>
+                        <div class="step-arrow">➔</div>
+                        <div class="step-card active">
+                            <div class="step-num">2</div>
+                            <div class="step-title">Rule Classifier</div>
+                            <div class="step-desc">Split/Fee/Dup/Orphan Detectors</div>
+                        </div>
+                        <div class="step-arrow">➔</div>
+                        <div class="step-card active">
+                            <div class="step-num">3</div>
+                            <div class="step-title">Candidate Generator</div>
+                            <div class="step-desc">Capped Top 2-3 Candidates</div>
+                        </div>
+                        <div class="step-arrow">➔</div>
+                        <div class="step-card highlight">
+                            <div class="step-num">4</div>
+                            <div class="step-title">Structured LLM Reasoning</div>
+                            <div class="step-desc">Validated JSON Output</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: EXCEPTION INSPECTOR -->
+            <section id="tab-exceptions" class="tab-content">
+                <div class="split-view">
+                    <div class="panel list-panel">
+                        <h3>Reconciliation Exceptions</h3>
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Code</th>
+                                        <th>Settlement ID</th>
+                                        <th>Type</th>
+                                        <th>Amount</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="exceptions-tbody">
+                                    <tr><td colspan="5" class="empty-state">No exceptions loaded. Run pipeline first.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="panel detail-panel">
+                        <h3>Exception Detail & Audit Trail</h3>
+                        <div id="exception-detail-content" class="detail-container">
+                            <div class="empty-detail">Select an exception from the list to inspect shortlist candidates and stage audit trail.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 3: ACCURACY & THROUGHPUT -->
+            <section id="tab-evaluation" class="tab-content">
+                <div class="evaluation-grid">
+                    <div class="panel">
+                        <h3>Ground-Truth Validation Accuracy</h3>
+                        <div class="eval-metrics">
+                            <div class="eval-row">
+                                <span>Deterministic Rule Accuracy</span>
+                                <strong id="eval-det-acc">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>AI Shortlist Reasoning Accuracy</span>
+                                <strong id="eval-ai-acc">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>Exception Classification Accuracy</span>
+                                <strong id="eval-class-acc">--</strong>
+                            </div>
+                            <div class="eval-row highlight">
+                                <span>Overall Precision</span>
+                                <strong id="eval-precision">--</strong>
+                            </div>
+                            <div class="eval-row highlight">
+                                <span>Overall Recall</span>
+                                <strong id="eval-recall">--</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <h3>Throughput & Efficiency Benchmarks</h3>
+                        <div class="eval-metrics">
+                            <div class="eval-row">
+                                <span>Records Processed</span>
+                                <strong id="bench-records">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>Total Run Time</span>
+                                <strong id="bench-time">--</strong>
+                            </div>
+                            <div class="eval-row highlight">
+                                <span>Throughput Speed</span>
+                                <strong id="bench-throughput">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>LLM Invocation Count</span>
+                                <strong id="bench-llm-count">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>LLM Invocation %</span>
+                                <strong id="bench-llm-percent">--</strong>
+                            </div>
+                            <div class="eval-row">
+                                <span>Average LLM Latency</span>
+                                <strong id="bench-llm-latency">--</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 4: FINANCE Q&A -->
+            <section id="tab-qa" class="tab-content">
+                <div class="panel qa-panel">
+                    <h3>Finance Q&A Assistant (Retrieval Only)</h3>
+                    <p class="section-desc">Queries stored reconciliation conclusions and stage audit trails without triggering new LLM reasoning calls.</p>
+                    
+                    <div class="qa-input-group">
+                        <input type="text" id="qa-input" placeholder="e.g. Why wasn't SET_4521 reconciled? or Where is ORD_1042?" />
+                        <button id="btn-qa-submit" class="btn btn-primary">Ask Assistant</button>
+                    </div>
+
+                    <div class="sample-queries">
+                        <span>Try asking:</span>
+                        <button class="chip-btn" data-query="Why wasn't SET_4521 reconciled?">SET_4521</button>
+                        <button class="chip-btn" data-query="Status of ORD_1042">ORD_1042</button>
+                        <button class="chip-btn" data-query="Explain EX-009">EX-009</button>
+                    </div>
+
+                    <div id="qa-result-box" class="qa-result hidden">
+                        <!-- Result populated via app.js -->
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
