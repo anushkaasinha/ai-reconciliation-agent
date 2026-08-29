@@ -36,35 +36,26 @@ Deterministic logic handles 100% of candidate filtering, reduction, and rule cla
 
 ```mermaid
 graph TD
-    classDef client fill:#0f172a,stroke:#0ea5e9,stroke-width:2px,color:#fff;
-    classDef engine fill:#151c2c,stroke:#6366f1,stroke-width:2px,color:#fff;
-    classDef ai fill:#1e1b4b,stroke:#8b5cf6,stroke-width:2px,color:#fff;
-    classDef storage fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#fff;
-
-    Client["💻 Client Dashboard / REST API"] :::client
-    Ingest["📥 CSV Ingestion & SHA-256 Idempotency"] :::engine
-    DetEngine["⚡ Phase 1: Deterministic Engine<br/>(Exact Ref & Amount Date-Window)"] :::engine
-    Classifier["🔍 Phase 2: Rule Exception Classifier<br/>(Split-Sum, Fee/Tax, Dup, Rounding)"] :::engine
-    CandidateGen["🎯 Phase 3: Candidate Generator<br/>(Ranked & Capped Top 2-3)"] :::engine
-    
-    subgraph AI_Reasoning_Agent["🧠 Phase 4: Stateful LLM Reasoning Agent"]
-        LLM["Anthropic Claude API / JSON Parser"] :::ai
-        FeedbackMemory["💾 Human Feedback Memory Store<br/>(Few-Shot Historical Learning)"] :::ai
-    end
-
-    AuditStore[("📜 Audit Trail & Decision DB<br/>(H2 / PostgreSQL)")] :::storage
-    HumanReview["👤 Phase 6: Human-in-the-Loop Review<br/>(Approve / Reject Action)"] :::client
+    Client["Client Dashboard / REST API"]
+    Ingest["CSV Ingestion & SHA-256 Idempotency"]
+    DetEngine["Phase 1: Deterministic Engine - Exact Ref & Amount Date-Window"]
+    Classifier["Phase 2: Rule Exception Classifier - Split-Sum, Fee/Tax, Dup, Rounding"]
+    CandidateGen["Phase 3: Candidate Generator - Capped Top 2-3"]
+    LLM["Phase 4: Anthropic Claude LLM Reasoning Agent"]
+    FeedbackMemory["Human Feedback Memory Store - Few-Shot Learning"]
+    AuditStore[("Audit Trail & Decision DB")]
+    HumanReview["Phase 6: Human-in-the-Loop Review - Approve / Reject"]
 
     Client --> Ingest
     Ingest --> DetEngine
-    DetEngine -- "Exact Matches (1:1)" --> AuditStore
-    DetEngine -- "Unmatched Discrepancies" --> Classifier
+    DetEngine -->|"Exact Matches (1:1)"| AuditStore
+    DetEngine -->|"Unmatched Discrepancies"| Classifier
     Classifier --> CandidateGen
-    CandidateGen -- "Shortlisted Candidates (Top 2-3)" --> LLM
-    FeedbackMemory -- "Inject Historical Resolutions" --> LLM
-    LLM -- "Jackson Validated JSON" --> AuditStore
+    CandidateGen -->|"Shortlisted Candidates (Top 2-3)"| LLM
+    FeedbackMemory -->|"Inject Historical Resolutions"| LLM
+    LLM -->|"Jackson Validated JSON"| AuditStore
     AuditStore --> HumanReview
-    HumanReview -- "Record Human Decision & Pattern" --> FeedbackMemory
+    HumanReview -->|"Record Human Decision & Pattern"| FeedbackMemory
 ```
 
 ---
@@ -74,15 +65,15 @@ graph TD
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Merchant as 👤 Merchant / Finance Lead
-    participant Controller as 🎮 ReconciliationController
-    participant DetMatcher as ⚡ DeterministicMatcher
-    participant Classifier as 🔍 ExceptionClassifier
-    participant CandidateGen as 🎯 CandidateGenerator
-    participant LLMAgent as 🧠 LlmReasoningService
-    participant Memory as 💾 HumanFeedbackMemory
-    participant Claude as 🤖 Anthropic Claude API
-    participant Audit as 📜 AuditTrailService
+    actor Merchant as Merchant / Finance Lead
+    participant Controller as ReconciliationController
+    participant DetMatcher as DeterministicMatcher
+    participant Classifier as ExceptionClassifier
+    participant CandidateGen as CandidateGenerator
+    participant LLMAgent as LlmReasoningService
+    participant Memory as HumanFeedbackMemory
+    participant Claude as Anthropic Claude API
+    participant Audit as AuditTrailService
 
     Merchant->>Controller: POST /reconcile/run (COMPREHENSIVE_DEMO)
     Controller->>Audit: recordStage("INGESTION", "PASS")
