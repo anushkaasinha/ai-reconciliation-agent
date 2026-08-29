@@ -4,6 +4,7 @@ import com.anushka.reconagent.audit.AuditTrailService;
 import com.anushka.reconagent.config.ReconciliationProperties;
 import com.anushka.reconagent.domain.*;
 import com.anushka.reconagent.domain.Exception;
+import com.anushka.reconagent.repository.HumanFeedbackRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,17 +20,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class LlmFailureHandlingTest {
 
     private LlmReasoningService service;
-    private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         ReconciliationProperties props = new ReconciliationProperties();
         props.getAnthropic().setApiKey("real-key-for-test");
-        objectMapper = new ObjectMapper();
+        ObjectMapper objectMapper = new ObjectMapper();
         AuditTrailService auditService = Mockito.mock(AuditTrailService.class);
+        HumanFeedbackRepository feedbackRepository = Mockito.mock(HumanFeedbackRepository.class);
 
-        service = new LlmReasoningService(builder, props, objectMapper, auditService);
+        service = new LlmReasoningService(builder, props, objectMapper, auditService, feedbackRepository);
     }
 
     @Test

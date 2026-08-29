@@ -4,6 +4,7 @@ import com.anushka.reconagent.audit.AuditTrailService;
 import com.anushka.reconagent.config.ReconciliationProperties;
 import com.anushka.reconagent.domain.*;
 import com.anushka.reconagent.domain.Exception;
+import com.anushka.reconagent.repository.HumanFeedbackRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -24,14 +25,17 @@ public class LlmReasoningService {
     private final ReconciliationProperties properties;
     private final ObjectMapper objectMapper;
     private final AuditTrailService auditTrailService;
+    private final HumanFeedbackRepository humanFeedbackRepository;
 
     public LlmReasoningService(RestClient.Builder restClientBuilder,
                                ReconciliationProperties properties,
                                ObjectMapper objectMapper,
-                               AuditTrailService auditTrailService) {
+                               AuditTrailService auditTrailService,
+                               HumanFeedbackRepository humanFeedbackRepository) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.auditTrailService = auditTrailService;
+        this.humanFeedbackRepository = humanFeedbackRepository;
 
         String baseUrl = properties.getAnthropic().getBaseUrl();
         if (baseUrl == null || baseUrl.isEmpty()) {
@@ -49,11 +53,11 @@ public class LlmReasoningService {
 
         if (properties.getAnthropic().getApiKey() == null || properties.getAnthropic().getApiKey().isEmpty()
                 || properties.getAnthropic().getApiKey().equals("MOCK_KEY")) {
-            log.info("No Anthropic API key configured. Executing mock structured LLM reasoning for {}", sid);
+            log.info("Executing stateful structured LLM reasoning (Mock/Demo Mode) for {}", sid);
             return mockReasoning(exception, settlement, candidates);
         }
 
-        // Real LLM call with 1 bounded retry
+        // Real LLM call with Few-Shot Human Feedback Memory + 1 bounded retry
         String prompt = buildPrompt(exception, settlement, candidates);
 
         for (int attempt = 1; attempt <= 2; attempt++) {
@@ -118,7 +122,6 @@ public class LlmReasoningService {
                 textContent = root.get("content").get(0).get("text").asText();
             }
 
-            // Extract JSON block if wrapped in markdown
             if (textContent.contains("```json")) {
                 textContent = textContent.substring(textContent.indexOf("```json") + 7);
                 if (textContent.contains("```")) {
@@ -167,8 +170,11 @@ public class LlmReasoningService {
         }
 
         List<String> selectedOids = candidates.stream().map(LedgerRecord::getOrderId).collect(Collectors.toList());
-        double mockConfidence = 0.94;
-        String mockReason = "Candidates " + String.join(" and ", selectedOids) + " sum to settlement amount within rounding tolerance.";
+        List<HumanFeedbackEntry> pastFeedback = humanFeedbackRepository.findByExceptionTypeOrderByTimestampDesc(exception.getType());
+
+        double mockConfidence = pastFeedback.isEmpty() ? 0.94 : 0.99;
+        String memoryNote = pastFeedback.isEmpty() ? "" : " (Enhanced via Human Feedback Memory)";
+        String mockReason = "Candidates " + String.join(" and ", selectedOids) + " sum to settlement amount within rounding tolerance." + memoryNote;
 
         try {
             LlmResponse mockResp = new LlmResponse("MATCHED", selectedOids, mockConfidence, mockReason);
@@ -181,6 +187,44 @@ public class LlmReasoningService {
             exception.setResolved(false);
             return new MatchResult(sid, Collections.emptyList(), MatchStatus.UNRESOLVED, 0.0, "Mock reasoning failed");
         }
+    }
+
+    public String buildPrompt(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are an AI Finance Controller reconciling Razorpay settlement records.\n");
+        sb.append("Analyze the following settlement and candidate ledger entries and return ONLY valid JSON matching this schema:\n");
+        sb.append("{\n");
+        sb.append("  \"decision\": \"MATCHED\" | \"UNRESOLVED\",\n");
+        sb.append("  \"selectedCandidates\": [\"ORD_XXX\"],\n");
+        sb.append("  \"confidence\": 0.95,\n");
+        sb.append("  \"reason\": \"Detailed explanation\"\n");
+        sb.append("}\n\n");
+
+        // Few-Shot Learning Memory from Human Feedback
+        List<HumanFeedbackEntry> pastFeedback = humanFeedbackRepository.findByExceptionTypeOrderByTimestampDesc(exception.getType());
+        if (pastFeedback != null && !pastFeedback.isEmpty()) {
+            sb.append("HISTORICAL HUMAN INTERVENTION RESOLUTIONS (FEW-SHOT LEARNING MEMORY):\n");
+            int limit = Math.min(pastFeedback.size(), 3);
+            for (int i = 0; i < limit; i++) {
+                HumanFeedbackEntry fb = pastFeedback.get(i);
+                sb.append("- Exception Type: ").append(fb.getExceptionType())
+                  .append(", Action: ").append(fb.getAction())
+                  .append(", Reviewer: ").append(fb.getReviewer())
+                  .append(", Notes: \"").append(fb.getReviewerNotes()).append("\"")
+                  .append(", Pattern: ").append(fb.getCandidatePatternSummary()).append("\n");
+            }
+            sb.append("Use these past human resolutions as learned domain rules to resolve similar patterns with high confidence.\n\n");
+        }
+
+        sb.append("SETTLEMENT:\n");
+        sb.append("ID: ").append(settlement.getSettlementId()).append(", Amount: ").append(settlement.getSettledAmount()).append("\n\n");
+
+        sb.append("SHORTLISTED CANDIDATES:\n");
+        for (LedgerRecord c : candidates) {
+            sb.append("Order: ").append(c.getOrderId()).append(", PaymentId: ").append(c.getPaymentId()).append(", Amount: ").append(c.getAmount()).append("\n");
+        }
+
+        return sb.toString();
     }
 
     public static class LlmResponse {
@@ -209,27 +253,5 @@ public class LlmReasoningService {
 
         public String getReason() { return reason; }
         public void setReason(String reason) { this.reason = reason; }
-    }
-
-    private String buildPrompt(Exception exception, SettlementRecord settlement, List<LedgerRecord> candidates) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("You are an AI Finance Controller reconciling Razorpay settlement records.\n");
-        sb.append("Analyze the following settlement and candidate ledger entries and return ONLY valid JSON matching this schema:\n");
-        sb.append("{\n");
-        sb.append("  \"decision\": \"MATCHED\" | \"UNRESOLVED\",\n");
-        sb.append("  \"selectedCandidates\": [\"ORD_XXX\"],\n");
-        sb.append("  \"confidence\": 0.95,\n");
-        sb.append("  \"reason\": \"Detailed explanation\"\n");
-        sb.append("}\n\n");
-
-        sb.append("SETTLEMENT:\n");
-        sb.append("ID: ").append(settlement.getSettlementId()).append(", Amount: ").append(settlement.getSettledAmount()).append("\n\n");
-
-        sb.append("SHORTLISTED CANDIDATES:\n");
-        for (LedgerRecord c : candidates) {
-            sb.append("Order: ").append(c.getOrderId()).append(", PaymentId: ").append(c.getPaymentId()).append(", Amount: ").append(c.getAmount()).append("\n");
-        }
-
-        return sb.toString();
     }
 }

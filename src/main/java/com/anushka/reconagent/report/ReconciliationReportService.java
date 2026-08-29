@@ -25,6 +25,7 @@ public class ReconciliationReportService {
     private final MatchResultRepository matchResultRepository;
     private final ExceptionRepository exceptionRepository;
     private final LedgerRecordRepository ledgerRepository;
+    private final HumanFeedbackRepository humanFeedbackRepository;
     private final AuditTrailService auditTrailService;
     private final ObjectMapper objectMapper;
 
@@ -32,12 +33,14 @@ public class ReconciliationReportService {
                                         MatchResultRepository matchResultRepository,
                                         ExceptionRepository exceptionRepository,
                                         LedgerRecordRepository ledgerRepository,
+                                        HumanFeedbackRepository humanFeedbackRepository,
                                         AuditTrailService auditTrailService,
                                         ObjectMapper objectMapper) {
         this.settlementRepository = settlementRepository;
         this.matchResultRepository = matchResultRepository;
         this.exceptionRepository = exceptionRepository;
         this.ledgerRepository = ledgerRepository;
+        this.humanFeedbackRepository = humanFeedbackRepository;
         this.auditTrailService = auditTrailService;
         this.objectMapper = objectMapper;
     }
@@ -92,6 +95,24 @@ public class ReconciliationReportService {
 
         auditTrailService.recordStage(exception.getSettlementId(), "HUMAN_REVIEW", approved ? "PASS" : "FAIL", detail);
 
+        ExceptionDetailDto exceptionDetail = mapToExceptionDetail(exception);
+
+        String patternSummary = "Settlement Amount: ₹" + exceptionDetail.getAmount() + ", Candidates: " +
+                exceptionDetail.getCandidates().stream()
+                        .map(c -> c.getOrderId() + "(₹" + c.getAmount() + ")")
+                        .collect(Collectors.joining(", "));
+
+        HumanFeedbackEntry feedbackEntry = new HumanFeedbackEntry(
+                exceptionCode,
+                exception.getSettlementId(),
+                exception.getType(),
+                approved ? "APPROVE" : "REJECT",
+                reviewer,
+                feedback,
+                patternSummary
+        );
+        humanFeedbackRepository.save(feedbackEntry);
+
         if (approved && exception.getSettlementId() != null) {
             Optional<MatchResult> mrOpt = matchResultRepository.findBySettlementId(exception.getSettlementId());
             List<String> candidatesCopy = exception.getCandidateOrderIds() != null
@@ -100,11 +121,11 @@ public class ReconciliationReportService {
             if (mrOpt.isPresent()) {
                 MatchResult mr = mrOpt.get();
                 mr.setStatus(MatchStatus.AI_RESOLVED);
-                mr.setReason("Human Approved: " + feedback);
+                mr.setReason("Human Approved (" + reviewer + "): " + feedback);
                 matchResultRepository.save(mr);
             } else {
                 MatchResult newMr = new MatchResult(exception.getSettlementId(), candidatesCopy,
-                        MatchStatus.AI_RESOLVED, 1.0, "Human Approved: " + feedback);
+                        MatchStatus.AI_RESOLVED, 1.0, "Human Approved (" + reviewer + "): " + feedback);
                 matchResultRepository.save(newMr);
             }
         }

@@ -3,11 +3,12 @@
 [![Java](https://img.shields.io/badge/Java-17%2B-orange.svg)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.4-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![Razorpay Buildathon](https://img.shields.io/badge/Razorpay%20Buildathon-Track%204-blue.svg)](https://razorpay.com)
+[![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 An enterprise-ready **AI Reconciliation Agent** built for **Razorpay AI Buildathon — Track 4: AI Finance Controller**.
 
-The agent reconciles Razorpay settlement reports against internal merchant order ledgers, resolving exact matches deterministically and leveraging a constrained Large Language Model (Anthropic Claude) solely for reasoning over ambiguous discrepancies with complete, stage-by-stage auditability and human-in-the-loop oversight.
+The agent reconciles Razorpay settlement reports against internal merchant order ledgers, resolving exact matches deterministically and leveraging a constrained Large Language Model (Anthropic Claude) equipped with **Stateful Few-Shot Human Feedback Memory** solely for reasoning over ambiguous discrepancies with complete, stage-by-stage auditability and human-in-the-loop oversight.
 
 ---
 
@@ -29,6 +30,108 @@ Deterministic logic handles 100% of candidate filtering, reduction, and rule cla
 
 ---
 
+## 📐 System Architecture & Component Design (HLD & Sequence Diagrams)
+
+### High-Level Architecture (HLD) Diagram
+
+```mermaid
+graph TD
+    classDef client fill:#0f172a,stroke:#0ea5e9,stroke-width:2px,color:#fff;
+    classDef engine fill:#151c2c,stroke:#6366f1,stroke-width:2px,color:#fff;
+    classDef ai fill:#1e1b4b,stroke:#8b5cf6,stroke-width:2px,color:#fff;
+    classDef storage fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#fff;
+
+    Client["💻 Client Dashboard / REST API"] :::client
+    Ingest["📥 CSV Ingestion & SHA-256 Idempotency"] :::engine
+    DetEngine["⚡ Phase 1: Deterministic Engine<br/>(Exact Ref & Amount Date-Window)"] :::engine
+    Classifier["🔍 Phase 2: Rule Exception Classifier<br/>(Split-Sum, Fee/Tax, Dup, Rounding)"] :::engine
+    CandidateGen["🎯 Phase 3: Candidate Generator<br/>(Ranked & Capped Top 2-3)"] :::engine
+    
+    subgraph AI_Reasoning_Agent["🧠 Phase 4: Stateful LLM Reasoning Agent"]
+        LLM["Anthropic Claude API / JSON Parser"] :::ai
+        FeedbackMemory["💾 Human Feedback Memory Store<br/>(Few-Shot Historical Learning)"] :::ai
+    end
+
+    AuditStore[("📜 Audit Trail & Decision DB<br/>(H2 / PostgreSQL)")] :::storage
+    HumanReview["👤 Phase 6: Human-in-the-Loop Review<br/>(Approve / Reject Action)"] :::client
+
+    Client --> Ingest
+    Ingest --> DetEngine
+    DetEngine -- "Exact Matches (1:1)" --> AuditStore
+    DetEngine -- "Unmatched Discrepancies" --> Classifier
+    Classifier --> CandidateGen
+    CandidateGen -- "Shortlisted Candidates (Top 2-3)" --> LLM
+    FeedbackMemory -- "Inject Historical Resolutions" --> LLM
+    LLM -- "Jackson Validated JSON" --> AuditStore
+    AuditStore --> HumanReview
+    HumanReview -- "Record Human Decision & Pattern" --> FeedbackMemory
+```
+
+---
+
+### End-to-End Application Sequence Diagram (Where LLM Fits)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Merchant as 👤 Merchant / Finance Lead
+    participant Controller as 🎮 ReconciliationController
+    participant DetMatcher as ⚡ DeterministicMatcher
+    participant Classifier as 🔍 ExceptionClassifier
+    participant CandidateGen as 🎯 CandidateGenerator
+    participant LLMAgent as 🧠 LlmReasoningService
+    participant Memory as 💾 HumanFeedbackMemory
+    participant Claude as 🤖 Anthropic Claude API
+    participant Audit as 📜 AuditTrailService
+
+    Merchant->>Controller: POST /reconcile/run (COMPREHENSIVE_DEMO)
+    Controller->>Audit: recordStage("INGESTION", "PASS")
+    
+    Controller->>DetMatcher: process(settlements, ledger)
+    DetMatcher-->>Controller: Matched (1:1 Reference / Amount Date-Window)
+    
+    Controller->>Classifier: classifyExceptions(unmatchedSettlements)
+    Classifier-->>Controller: Exception Types (SPLIT, FEE_TAX, DUP, ROUNDING)
+    
+    Controller->>CandidateGen: processCandidateGeneration(exceptions)
+    CandidateGen-->>Controller: Top 2-3 Shortlisted Candidates per Settlement
+    
+    loop For Each Discrepancy Exception
+        Controller->>LLMAgent: reasonAndResolve(exception, candidates)
+        LLMAgent->>Memory: findByExceptionType(exceptionType)
+        Memory-->>LLMAgent: Historical Human Resolutions (Few-Shot Examples)
+        
+        LLMAgent->>Claude: POST /v1/messages (Prompt + Shortlist + Few-Shot Memory)
+        Claude-->>LLMAgent: Structured JSON {decision, candidates, confidence, reason}
+        
+        alt Valid JSON & Confidence >= 0.6
+            LLMAgent->>Audit: recordStage("LLM_REASONING", "PASS", explanation)
+        else API Failure or Low Confidence
+            LLMAgent->>Audit: recordStage("LLM_REASONING", "FAIL", "Escalated to Human Review")
+        end
+    end
+
+    Controller-->>Merchant: 200 OK (Summary + Path Distribution)
+    
+    opt Human-in-the-Loop Feedback Loop
+        Merchant->>Controller: POST /report/exceptions/{code}/review (APPROVE/REJECT)
+        Controller->>Memory: save(HumanFeedbackEntry)
+        Note over Memory,LLMAgent: Future LLM prompts learn from this human review!
+    end
+```
+
+---
+
+## 🔄 Stateful Human-in-the-Loop Learning Engine
+
+Rather than invoking a static prompt for every discrepancy, the agent features a **Stateful Feedback Learning Engine**:
+
+1. **Human Intervention Capture**: When a finance lead reviews an unresolved or ambiguous exception via `POST /report/exceptions/{code}/review`, the decision, reviewer notes, and candidate pattern summary are saved to `HumanFeedbackMemory`.
+2. **Dynamic Few-Shot Injection**: On subsequent reconciliation runs, `LlmReasoningService` queries past human resolutions for matching exception types (`SPLIT_SETTLEMENT`, `FEE_TAX_MISMATCH`, etc.) and injects them as **Few-Shot Examples** directly into Claude's prompt context.
+3. **Continuous AI Reinforcement**: The AI automatically learns from past human intervention patterns, increasing resolution confidence and auto-resolving future instances of similar discrepancy patterns without requiring human intervention.
+
+---
+
 ## 🖥️ Web Dashboard Showcase
 
 ### 1. Executive Dashboard & Resolution Path Distribution
@@ -36,29 +139,6 @@ Deterministic logic handles 100% of candidate filtering, reduction, and rule cla
 
 ### 2. Discrepancy Exception Inspector, Evidence Breakdown & Human Review
 ![Exception Inspector & Stage Audit Trail](docs/images/exception-inspector.png)
-
----
-
-## 🏗️ System Architecture & Execution Pipeline
-
-```
-Settlement & Ledger CSVs
-           │
-           ▼
-[1. Deterministic Engine] ──► (1:1 Reference & Amount Date-Window Match) ──► MATCHED
-           │
-           ▼ (Unmatched Settlements)
-[2. Rule Classifier] ────► (Subset-Sum Split, Fee/Tax, Duplicate, Rounding Detectors)
-           │
-           ▼ (Exception Tagged)
-[3. Candidate Generator] ──► (Ranked & Strictly Capped at Top 2-3 Candidates)
-           │
-           ▼ (Shortlist)
-[4. Constrained LLM] ───► (Jackson Schema Validation + 1 Retry + Fallback) ──► AI_RESOLVED
-           │
-           ▼
-[5. Audit Trail & Human Review] ──► (Chronological Stage Logs & Approval Controls)
-```
 
 ---
 
@@ -76,13 +156,29 @@ All metrics are calculated dynamically from actual pipeline execution:
 
 ---
 
-## 💡 Why This Reinvents Financial Controller Automation for Razorpay
+## 🐳 Docker & Cloud Deployment Guide (1-Click Hosting)
 
-1. **Financial Precision & Safety**: No generic LLM hallucinations. Deterministic math resolves clean transactions; AI only handles ambiguity.
-2. **Auditability & Explainability**: Complete stage-by-stage audit trail (`AuditTrailEntry`) for every settlement from ingestion to decision.
-3. **Human-in-the-Loop Oversight**: Interactive `APPROVE` / `REJECT` workflow for finance teams with audit logging.
-4. **Resilient Failure Handling**: Bounded single retry, schema validation, and fallback escalation to human review if LLM confidence is low or API fails.
-5. **Idempotent Ingestion**: SHA-256 batch content hash prevents duplicate processing of uploaded settlement reports.
+The repository is containerized and ready for instant deployment on cloud platforms (Render, Railway, AWS ECS, Fly.io, or Docker Hub).
+
+### Run with Docker Compose
+
+```bash
+# Build and launch application container + optional PostgreSQL
+docker-compose up --build
+```
+
+### Build & Run Docker Image Standalone
+
+```bash
+docker build -t razorpay-ai-recon-agent .
+docker run -p 8080:8080 -e ANTHROPIC_API_KEY="your-api-key" razorpay-ai-recon-agent
+```
+
+### 1-Click Deployment to Render / Railway
+1. Push repository to GitHub.
+2. Select **Web Service** on Render or Railway.
+3. Set Build Command: `docker build -t app .`
+4. Set Environment Variable: `ANTHROPIC_API_KEY` (Optional for live LLM API access).
 
 ---
 
@@ -92,7 +188,7 @@ All metrics are calculated dynamically from actual pipeline execution:
 - **Java 17+** (`java -version`)
 - **Maven 3.8+** (`mvn -version`)
 
-### Execution Commands
+### Local Execution Commands
 
 1. **Clone & Build**:
    ```bash
@@ -102,12 +198,12 @@ All metrics are calculated dynamically from actual pipeline execution:
    ```
 
 2. **Configure Anthropic API Key (Optional)**:
-   If not set, the agent automatically operates in intelligent mock mode for offline demos.
+   If not set, the agent automatically operates in intelligent stateful mock mode for offline demos.
    ```bash
    export ANTHROPIC_API_KEY="your-anthropic-api-key"
    ```
 
-3. **Start the Application**:
+3. **Start Application**:
    ```bash
    mvn spring-boot:run
    ```
@@ -123,7 +219,6 @@ All metrics are calculated dynamically from actual pipeline execution:
    ```
 
 ---
-
 
 ## 📡 REST API Reference
 
